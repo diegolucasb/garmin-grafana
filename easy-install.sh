@@ -5,24 +5,65 @@ echo "Please consider supporting this project and developer(s) if you enjoy it a
 
 sleep 5;
 
-echo "Checking if Docker is installed..."
-if ! command -v docker &> /dev/null
-then
-    echo "Docker is not installed. Attempting to install docker... If this step fails, you can re-try this script after installing docker manually"
-    curl -fsSL https://get.docker.com -o get-docker.sh && sh get-docker.sh || { echo "Automatic Docker installation failed - Please install docker manually. Exiting."; exit 1; }
-    echo "Docker installed, adding current user to docker group (requires superuser access)"
-    sudo groupadd docker; sudo usermod -aG docker $USER; newgrp docker
-fi
+echo ""
+echo "Which container runtime would you like to use?"
+echo "  1) Docker (default)"
+echo "  2) Podman"
+read -rp "Enter your choice [1/2]: " runtime_choice
 
-echo "Checking if Docker daemon is running..."
-if ! docker info &> /dev/null
-then
-    echo "Docker daemon is not running. Trying to start it automatically...."
-    sudo systemctl start docker || { echo "Automatic Docker restart failed (only works on debian/ubuntu based systems) - Please restart docker manually."; }
-    sleep 3;
+case "$runtime_choice" in
+    2)
+        RUNTIME="podman"
+        COMPOSE="podman compose"
+        ;;
+    *)
+        RUNTIME="docker"
+        COMPOSE="docker compose"
+        ;;
+esac
+
+echo "Using: $RUNTIME"
+
+if [ "$RUNTIME" = "docker" ]; then
+    echo "Checking if Docker is installed..."
+    if ! command -v docker &> /dev/null
+    then
+        echo "Docker is not installed. Attempting to install docker... If this step fails, you can re-try this script after installing docker manually"
+        curl -fsSL https://get.docker.com -o get-docker.sh && sh get-docker.sh || { echo "Automatic Docker installation failed - Please install docker manually. Exiting."; exit 1; }
+        echo "Docker installed, adding current user to docker group (requires superuser access)"
+        sudo groupadd docker; sudo usermod -aG docker $USER; newgrp docker
+    fi
+
+    echo "Checking if Docker daemon is running..."
     if ! docker info &> /dev/null
     then
-        echo "Docker daemon is not running. Please start/re-start Docker and try again."
+        echo "Docker daemon is not running. Trying to start it automatically...."
+        sudo systemctl start docker || { echo "Automatic Docker restart failed (only works on debian/ubuntu based systems) - Please restart docker manually."; }
+        sleep 3;
+        if ! docker info &> /dev/null
+        then
+            echo "Docker daemon is not running. Please start/re-start Docker and try again."
+            exit 1
+        fi
+    fi
+else
+    echo "Checking if Podman is installed..."
+    if ! command -v podman &> /dev/null
+    then
+        echo "Podman is not installed. Please install it manually for your OS:"
+        echo "  - Debian/Ubuntu: sudo apt-get install -y podman"
+        echo "  - Fedora/RHEL:   sudo dnf install -y podman"
+        echo "  - macOS:         brew install podman && podman machine init && podman machine start"
+        echo "  - Other:         https://podman.io/docs/installation"
+        exit 1
+    fi
+
+    echo "Checking if podman compose is available..."
+    if ! podman compose version &> /dev/null
+    then
+        echo "podman compose is not available. Please install podman-compose:"
+        echo "  - pip install podman-compose"
+        echo "  - or: sudo apt-get install -y podman-compose (Debian/Ubuntu)"
         exit 1
     fi
 fi
@@ -43,7 +84,7 @@ else
     sed -i 's/\${DS_GARMIN_STATS}/garmin_influxdb/g' ./Grafana_Dashboard/Garmin-Grafana-Dashboard.json
 fi
 
-# echo "Setting garmin-fetch-data Docker container user as root..." # This replacement runs the container as root and requires the bind volume mount for the token storage updated accordingly as well. 
+# echo "Setting garmin-fetch-data container user as root..." # This replacement runs the container as root and requires the bind volume mount for the token storage updated accordingly as well.
 # if [[ "$OSTYPE" == "darwin"* ]]; then
 #     sed -i '' 's/# user: root/user: root/g' ./compose.yml
 #     sed -i '' 's|/home/appuser/.garminconnect|/root/.garminconnect|g' ./compose.yml
@@ -52,17 +93,17 @@ fi
 #     sed -i 's|/home/appuser/.garminconnect|/root/.garminconnect|g' ./compose.yml
 # fi
 
-echo "🐳 Pulling the latest thisisarpanghosh/garmin-fetch-data Docker image..."
-docker pull thisisarpanghosh/garmin-fetch-data:latest || { echo "Docker pull failed. Do you have docker installed and can run docker commands?"; exit 1; }
+echo "Pulling the latest thisisarpanghosh/garmin-fetch-data image..."
+$RUNTIME pull thisisarpanghosh/garmin-fetch-data:latest || { echo "$RUNTIME pull failed. Do you have $RUNTIME installed and can run $RUNTIME commands?"; exit 1; }
 
-echo "🐳Terminating any previous running containers from this stack"
-docker compose down
+echo "Terminating any previous running containers from this stack"
+$COMPOSE down
 
-echo "🐳 Running garmin-fetch-data in initialization mode...setting up authentication"
-docker compose run --rm garmin-fetch-data || { echo "Unable to run garmin-fetch-data container. Exiting."; exit 1; }
+echo "Running garmin-fetch-data in initialization mode...setting up authentication"
+$COMPOSE run --rm garmin-fetch-data || { echo "Unable to run garmin-fetch-data container. Exiting."; exit 1; }
 
-echo "Starting all services using Docker Compose..."
-docker compose up -d || { echo "Docker Compose failed. Do you have docker compose installed? Exiting."; exit 1; }
+echo "Starting all services using $COMPOSE..."
+$COMPOSE up -d || { echo "$COMPOSE failed. Exiting."; exit 1; }
 
 echo "Following logs. Press Ctrl+C to exit."
-docker compose logs --follow
+$COMPOSE logs --follow
