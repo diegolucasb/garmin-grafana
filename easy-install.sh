@@ -14,7 +14,7 @@ read -rp "Enter your choice [1/2]: " runtime_choice
 case "$runtime_choice" in
     2)
         RUNTIME="podman"
-        COMPOSE="podman compose"
+        COMPOSE="podman-compose"
         ;;
     *)
         RUNTIME="docker"
@@ -59,7 +59,7 @@ else
     fi
 
     echo "Checking if podman compose is available..."
-    if ! podman compose version &> /dev/null
+    if ! podman-compose version &> /dev/null
     then
         echo "podman compose is not available. Please install podman-compose:"
         echo "  - pip install podman-compose"
@@ -74,8 +74,15 @@ mkdir -p garminconnect-tokens
 echo "Setting folder permission to 777 for generel accessibility"
 chmod -R 777 garminconnect-tokens || { echo "Permission change failed - you may need to run this as sudo?. Exiting."; exit 1; }
 
-echo "Renaming compose-example.yml to compose.yml..."
-mv compose-example.yml compose.yml
+if [ -f compose-example.yml ]; then
+    echo "Renaming compose-example.yml to compose.yml..."
+    mv compose-example.yml compose.yml
+elif [ -f compose.yml ]; then
+    echo "compose.yml already exists, skipping rename..."
+else
+    echo "Neither compose-example.yml nor compose.yml found. Exiting."
+    exit 1
+fi
 
 echo "Replacing {DS_GARMIN_STATS} variable with garmin_influxdb in the dashboard JSON..."
 if [[ "$OSTYPE" == "darwin"* ]]; then
@@ -97,7 +104,7 @@ echo "Pulling the latest thisisarpanghosh/garmin-fetch-data image..."
 $RUNTIME pull thisisarpanghosh/garmin-fetch-data:latest || { echo "$RUNTIME pull failed. Do you have $RUNTIME installed and can run $RUNTIME commands?"; exit 1; }
 
 echo "Terminating any previous running containers from this stack"
-$COMPOSE down
+$COMPOSE down 2>/dev/null || true
 
 echo "Running garmin-fetch-data in initialization mode...setting up authentication"
 $COMPOSE run --rm garmin-fetch-data || { echo "Unable to run garmin-fetch-data container. Exiting."; exit 1; }
